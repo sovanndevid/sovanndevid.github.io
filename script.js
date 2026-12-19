@@ -1,116 +1,184 @@
 (() => {
   'use strict';
-  const menuButton = document.querySelector('.menu-button');
-  const mobileNav = document.querySelector('#mobile-nav');
-  const closeMenu = () => {
-    if (!mobileNav || !menuButton) return;
-    mobileNav.hidden = true;
-    menuButton.setAttribute('aria-expanded', 'false');
-    menuButton.setAttribute('aria-label', 'Open navigation');
-    document.body.classList.remove('menu-open');
-  };
-  if (menuButton && mobileNav) {
-    menuButton.addEventListener('click', () => {
-      const opening = mobileNav.hidden;
-      mobileNav.hidden = !opening;
-      menuButton.setAttribute('aria-expanded', String(opening));
-      menuButton.setAttribute('aria-label', opening ? 'Close navigation' : 'Open navigation');
-      document.body.classList.toggle('menu-open', opening);
-    });
-    mobileNav.querySelectorAll('a').forEach(link => link.addEventListener('click', closeMenu));
-    document.addEventListener('keydown', event => { if (event.key === 'Escape') closeMenu(); });
-    window.addEventListener('resize', () => { if (window.innerWidth > 780) closeMenu(); });
+  const byId = id => document.getElementById(id);
+  const theme = byId('theme');
+  const root = document.documentElement;
+  function nameTheme() {
+    const isDark = root.dataset.theme === 'dark';
+    theme.title = isDark ? 'Use light mode' : 'Use dark mode';
+    theme.setAttribute('aria-label', theme.title);
+    theme.setAttribute('aria-pressed', String(isDark));
   }
+  nameTheme();
+  theme.hidden = false;
+  theme.addEventListener('click', () => {
+    if (root.dataset.theme === 'dark') delete root.dataset.theme;
+    else root.dataset.theme = 'dark';
+    try { localStorage.setItem('portfolio-theme',root.dataset.theme || 'light'); } catch {}
+    nameTheme();
+  });
+  const menu = byId('menu');
+  const nav = byId('nav');
+  const header = menu.closest('header');
+  function toggle(open) {
+    nav.classList.toggle('open', open);
+    menu.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+    menu.setAttribute('aria-expanded', String(open));
+  }
+  nav.classList.add('enhanced');
+  menu.hidden = false;
+  menu.addEventListener('click', () => {
+    const open = !nav.classList.contains('open');
+    toggle(open);
+    if (open) nav.querySelector('a').focus({preventScroll:true});
+  });
+  nav.addEventListener('click', e => { if (e.target.closest('a')) toggle(false); });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && nav.classList.contains('open')) {
+      toggle(false);
+      menu.focus();
+    }
+  });
+  document.addEventListener('click', e => {
+    if (!header.contains(e.target) || e.target.closest('.resume,.home')) toggle(false);
+  });
+  document.addEventListener('focusin', e => { if (!header.contains(e.target)) toggle(false); });
+  window.matchMedia('(max-width:42rem)').addEventListener('change', () => toggle(false));
+  window.addEventListener('pageshow', () => toggle(false));
 
-  const filterButtons = [...document.querySelectorAll('.filter-button')];
-  const projectCards = [...document.querySelectorAll('.project-card')];
-  const projectCount = document.querySelector('.project-count');
-  filterButtons.forEach(button => {
-    button.addEventListener('click', () => {
-      const filter = button.dataset.filter;
-      filterButtons.forEach(item => {
-        const selected = item === button;
-        item.classList.toggle('active', selected);
-        item.setAttribute('aria-pressed', String(selected));
-      });
+  const clock = byId('clock');
+  const zone = 'Australia/Darwin';
+  if (clock) {
+    const fmt = new Intl.DateTimeFormat('en-AU', {timeZone:zone,hour:'numeric',minute:'2-digit',hour12:true});
+    const updateClock = () => {
+      const now = new Date();
+      clock.dateTime = new Intl.DateTimeFormat('en-GB', {timeZone:zone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(now);
+      clock.textContent = fmt.format(now) + ' ACST';
+    };
+    updateClock();
+    clock.hidden = byId('time-line').hidden = false;
+    window.setInterval(updateClock, 15000);
+  }
+  byId('year').textContent = new Intl.DateTimeFormat('en-AU',{year:'numeric',timeZone:zone}).format(new Date());
+
+
+  // Highlight the section underneath the sticky navigation.
+  const navigation = [...nav.querySelectorAll('a')];
+  const sections = navigation.map(link => byId(link.hash.slice(1)));
+  let selected = navigation[0];
+  function trackSection() {
+    const atBottom = Math.ceil(window.scrollY + window.innerHeight) >= root.scrollHeight - 1;
+    const edge = Math.max(header.offsetHeight + 60, innerHeight * .27);
+    let active = navigation[0];
+    sections.forEach((section,i) => {
+      if (section && section.getBoundingClientRect().top <= edge) active = navigation[i];
+    });
+    // On very tall screens About and Contact can share a scroll position.
+    if (atBottom && (location.hash === '#contact' || !document.getElementById('about') ||
+        document.getElementById('about').getBoundingClientRect().top < header.offsetHeight - 4)) {
+      active = navigation.at(-1);
+    }
+    if (selected !== active) {
+      selected.removeAttribute('aria-current');
+      active.setAttribute('aria-current','location');
+      selected = active;
+    }
+  }
+  let scheduled = false;
+  function refreshSection() {
+    if (scheduled) return;
+    scheduled = true;
+    requestAnimationFrame(() => { scheduled = false; trackSection(); });
+  }
+  window.addEventListener('scroll',refreshSection,{passive:true});
+  window.addEventListener('resize',refreshSection);
+  window.addEventListener('pageshow',refreshSection);
+  window.addEventListener('hashchange',refreshSection);
+  document.addEventListener('toggle',refreshSection,true);
+  const filters = byId('filters');
+  if (filters) {
+    const filter = byId('filter');
+    const projects = [...document.querySelectorAll('[data-category]')];
+    const allowed = new Set([...filter.options].map(opt => opt.value));
+    function select(value, announce) {
+      const active = allowed.has(value) ? value : 'all';
+      filter.value = active;
       let visible = 0;
-      projectCards.forEach(card => {
-        const show = filter === 'all' || card.dataset.category === filter;
-        card.hidden = !show;
-        if (show) visible++;
-      });
-      if (projectCount) projectCount.textContent = `SHOWING ${String(visible).padStart(2, '0')} OF ${String(projectCards.length).padStart(2, '0')}`;
-    });
-  });
-
-  const copyButton = document.querySelector('#copy-email');
-  if (copyButton) {
-    let restoreTimeout;
-    copyButton.addEventListener('click', async () => {
-      const email = copyButton.dataset.email;
-      try {
-        if (navigator.clipboard && window.isSecureContext) {
-          await navigator.clipboard.writeText(email);
-        } else {
-          const temp = document.createElement('textarea');
-          temp.value = email;
-          temp.style.position = 'fixed';
-          temp.style.opacity = '0';
-          document.body.appendChild(temp);
-          temp.select();
-          const success = document.execCommand('copy');
-          temp.remove();
-          if (!success) throw new Error('Copy unavailable');
-        }
-        copyButton.innerHTML = 'Copied! <span aria-hidden="true">✓</span>';
-      } catch (_) {
-        copyButton.textContent = 'Select the email address above';
+      for (const project of projects) {
+        project.hidden = active !== 'all' && !project.dataset.category.split(' ').includes(active);
+        if (!project.hidden) visible++;
       }
-      window.clearTimeout(restoreTimeout);
-      restoreTimeout = window.setTimeout(() => { copyButton.innerHTML = 'Copy email <span aria-hidden="true">⧉</span>'; }, 2800);
+      if (announce) byId('result').textContent = visible + (visible === 1 ? ' project' : ' projects') + ' shown';
+      refreshSection();
+    }
+    filter.addEventListener('change', () => {
+      const value = filter.value;
+      select(value, true);
+      const url = new URL(location.href);
+      if (value === 'all') url.searchParams.delete('work');
+      else url.searchParams.set('work', value);
+      url.hash = 'projects';
+      if (url.protocol.startsWith('http')) history.replaceState(null, '', url);
     });
+    const sync = () => select(new URL(location.href).searchParams.get('work'),false);
+    sync();
+    filters.hidden = false;
+    window.addEventListener('popstate', sync);
+    window.addEventListener('pageshow', sync);
   }
 
-
-  // GA4 events: avoid passing email addresses or other personal data.
-  document.addEventListener('click', event => {
-    const link = event.target.closest('a');
-    if (!link || typeof window.gtag !== 'function') return;
-    let eventName = '';
-    const props = { page_type: document.body.dataset.pageType || 'homepage' };
-    if (link.dataset.track === 'resume_download') eventName = 'resume_download';
-    else if (link.dataset.track === 'project_open') {
-      eventName = 'portfolio_project_open';
-      props.project_name = link.dataset.project || 'unknown';
+  const copy = byId('copy');
+  const email = byId('email');
+  const message = byId('message');
+  let timeout;
+  async function copyEmail() {
+    try {
+      await navigator.clipboard.writeText(email.textContent);
+      return true;
+    } catch {
+      const range = document.createRange();
+      range.selectNodeContents(email);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      try {
+        if (!document.execCommand('copy')) return false;
+        selection.removeAllRanges();
+        return true;
+      } catch { return false; }
     }
-    else if (link.dataset.track === 'social_click') {
-      eventName = 'portfolio_social_click';
-      props.destination = link.dataset.destination || 'other';
-    }
-    else if (link.href && link.href.startsWith('mailto:')) eventName = 'portfolio_contact_click';
-    if (eventName) window.gtag('event', eventName, props);
+  }
+  copy.hidden = false;
+  copy.addEventListener('click', async () => {
+    const done = await copyEmail();
+    copy.classList.toggle('copied', done);
+    message.textContent = done ? 'Email copied' : 'Email selected. Use your device’s copy command.';
+    window.clearTimeout(timeout);
+    timeout = window.setTimeout(() => {
+      message.textContent = '';
+      copy.classList.remove('copied');
+    }, 3000);
   });
 
-  const year = document.querySelector('#current-year');
-  if (year) year.textContent = String(new Date().getFullYear());
-
-  const header = document.querySelector('.site-header');
-  const updateHeader = () => header?.classList.toggle('scrolled', window.scrollY > 12);
-  updateHeader();
-  window.addEventListener('scroll', updateHeader, { passive: true });
-
-  if ('IntersectionObserver' in window && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    const observer = new IntersectionObserver(entries => {
-      entries.forEach(entry => {
-        if (entry.isIntersecting) {
-          entry.target.classList.add('in-view');
-          observer.unobserve(entry.target);
-        }
-      });
-    }, { threshold: 0.08, rootMargin: '0px 0px -30px 0px' });
-    document.querySelectorAll('.expertise-card, .project-card, .timeline-item, .about-copy, .about-visual').forEach(el => {
-      el.classList.add('reveal');
-      observer.observe(el);
-    });
-  }
+  // Only the existing public portfolio sends analytics. Previews stay private.
+  if (!['sovanndevid.xyz','www.sovanndevid.xyz'].includes(location.hostname)) return;
+  if (navigator.globalPrivacyControl || navigator.doNotTrack === '1') return;
+  const measurement = 'G-5RKWZN6Y47';
+  window.dataLayer = window.dataLayer || [];
+  function tag() { window.dataLayer.push(arguments); }
+  tag('js', new Date());
+  tag('config', measurement, {allow_google_signals:false,allow_ad_personalization_signals:false});
+  const analytics = document.createElement('script');
+  analytics.async = true;
+  analytics.src = 'https://www.googletagmanager.com/gtag/js?id=' + measurement;
+  document.head.append(analytics);
+  document.addEventListener('click', e => {
+    const anchor = e.target.closest('a[data-track]');
+    if (!anchor) return;
+    const {track, key} = anchor.dataset;
+    const props = {page_type:document.body.dataset.page};
+    if (track === 'project_open' || track === 'project_demo') props.project_name = key;
+    if (track === 'social_click') props.destination = key;
+    tag('event', track === 'resume_download' ? track : 'portfolio_' + track, props);
+  });
 })();
